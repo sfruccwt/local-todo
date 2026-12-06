@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>本地待办 · 交互原型</title>
+  <link rel="stylesheet" href="../../src/assets/calendar.css">
   <style>
     :root {
       --ink: #24252b;
@@ -286,11 +287,37 @@
     </form>
     <p class="feedback" id="feedback" role="status" hidden></p>
 
-    <div id="active"></div>
-    <details id="completed" class="section">
-      <summary id="completed-label">已完成</summary>
-      <div id="completed-cards" class="cards"></div>
-    </details>
+    <nav class="view-switch" aria-label="待办视图">
+      <button type="button" id="show-list" aria-controls="list-view" aria-pressed="true">清单</button>
+      <button type="button" id="show-calendar" aria-controls="calendar-view" aria-pressed="false">日历</button>
+    </nav>
+    <div id="list-view">
+      <div id="active"></div>
+      <details id="completed" class="section">
+        <summary id="completed-label">已完成</summary>
+        <div id="completed-cards" class="cards"></div>
+      </details>
+    </div>
+    <div id="calendar-view" hidden>
+      <section class="month-calendar" aria-labelledby="calendar-month">
+        <header class="calendar-heading">
+          <h2 id="calendar-month" aria-live="polite"></h2>
+          <div class="calendar-controls">
+            <button type="button" class="month-arrow" id="calendar-prev" aria-label="上个月">‹</button>
+            <button type="button" id="calendar-today">今天</button>
+            <button type="button" class="month-arrow" id="calendar-next" aria-label="下个月">›</button>
+          </div>
+        </header>
+        <div class="calendar-week" aria-hidden="true">
+          <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+        </div>
+        <div class="calendar-grid" id="calendar-grid"></div>
+      </section>
+      <section class="calendar-agenda" aria-labelledby="calendar-date">
+        <h2 id="calendar-date"></h2>
+        <div class="cards" id="calendar-items"></div>
+      </section>
+    </div>
   </main>
 
   <dialog id="content-editor" class="content-editor" aria-labelledby="editor-title">
@@ -304,6 +331,7 @@
     </form>
   </dialog>
 
+  <script src="../../src/assets/calendar.js"></script>
   <script>
     const example = '今晚 7 点提醒我看一下 A，也看一下 B';
     const digits = '零一二三四五六七八九';
@@ -419,6 +447,12 @@
     const editorText = document.querySelector('#editor-text');
     let lastAdded = null;
     let saveContent;
+    const views = createTodoViews({
+      list: document.querySelector('#list-view'),
+      calendar: document.querySelector('#calendar-view'),
+      buildCard: cardFor,
+      startInCalendar: true
+    });
 
     function element(tag, className, content) {
       const node = document.createElement(tag);
@@ -467,23 +501,30 @@
       return button;
     }
 
-    function cardFor(task) {
+    function cardFor(task, calendar) {
+      const isPreview = Boolean(calendar?.preview);
       const hasItems = task.items.length > 0;
-      const checked = task.items.filter(item => item.done).length;
-      const card = element('article', 'card' + (hasItems ? ' with-items' : '') + (task.done ? ' done' : ''));
+      const checked = isPreview ? 0 : task.items.filter(item => item.done).length;
+      const done = !isPreview && task.done;
+      const card = element('article', 'card' + (hasItems ? ' with-items' : '') + (done ? ' done' : ''));
       const top = element('div', 'card-top');
       const title = element('div', 'title');
-      const all = checkbox(task.title, task.done, done => {
+      const all = checkbox(task.title, done, done => {
         task.done = done;
         task.items.forEach(item => { item.done = done; });
         render();
       });
+      all.disabled = isPreview;
       all.indeterminate = checked > 0 && checked < task.items.length;
       title.append(all, editButton(task.title, '编辑待办', value => { task.title = value; }));
       const meta = element('div', 'meta');
-      if (task.due) meta.append(element('span', 'time', timeText(task.due, task.daily) + (task.reminder ? ' 事项' : '')));
-      if (task.reminder) meta.append(element('span', 'time reminder', timeText(task.reminder, task.daily) + ' 提醒'));
-      if (hasItems) meta.append(element('span', 'progress', checked + ' / ' + task.items.length + ' 完成'));
+      if (calendar) {
+        calendarMeta(meta, calendar);
+      } else {
+        if (task.due) meta.append(element('span', 'time', timeText(task.due, task.daily) + (task.reminder ? ' 事项' : '')));
+        if (task.reminder) meta.append(element('span', 'time reminder', timeText(task.reminder, task.daily) + ' 提醒'));
+      }
+      if (hasItems && !isPreview) meta.append(element('span', 'progress', checked + ' / ' + task.items.length + ' 完成'));
       top.append(title, meta);
       card.append(top);
       if (hasItems) {
@@ -492,11 +533,13 @@
         list.setAttribute('aria-label', task.title + '的检查项');
         for (const item of task.items) {
           const row = element('div', 'subtask');
-          row.append(checkbox(item.label, item.done, done => {
+          const box = checkbox(item.label, !isPreview && item.done, done => {
             item.done = done;
             task.done = task.items.every(entry => entry.done);
             render();
-          }), editButton(item.label, '编辑检查项', value => { item.label = value; }));
+          });
+          box.disabled = isPreview;
+          row.append(box, editButton(item.label, '编辑检查项', value => { item.label = value; }));
           list.append(row);
         }
         card.append(list);
@@ -507,7 +550,7 @@
     function sectionFor(label, entries) {
       const section = element('section', 'section');
       const cards = element('div', 'cards');
-      cards.append(...entries.map(cardFor));
+      cards.append(...entries.map(task => cardFor(task)));
       section.append(element('h2', '', label), cards);
       return section;
     }
@@ -529,7 +572,8 @@
       const done = tasks.filter(task => task.done);
       completed.hidden = !done.length;
       document.querySelector('#completed-label').textContent = '已完成 · ' + done.length;
-      document.querySelector('#completed-cards').replaceChildren(...done.map(cardFor));
+      document.querySelector('#completed-cards').replaceChildren(...done.map(task => cardFor(task)));
+      views.update(tasks);
     }
 
     document.querySelector('#today-date').textContent = longDate.format(new Date());
@@ -571,6 +615,7 @@
       });
       feedback.append(' ', undo);
       render();
+      views.showAdded(lastAdded);
     });
     reminderSwitch.addEventListener('click', () => {
       const checked = reminderSwitch.getAttribute('aria-checked') === 'true';

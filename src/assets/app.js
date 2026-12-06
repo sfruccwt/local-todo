@@ -13,6 +13,11 @@ const deleteTask = document.querySelector('#delete-task');
 let state = { tasks: [], enabled: true };
 let editing;
 let renderedDay;
+const views = createTodoViews({
+  list: document.querySelector('#list-view'),
+  calendar: document.querySelector('#calendar-view'),
+  buildCard: cardFor
+});
 
 function element(tag, className, content) {
   const node = document.createElement(tag);
@@ -133,20 +138,27 @@ function readSchedule(name) {
   return time ? (date || dateKey(today())) + 'T' + time : date || null;
 }
 
-function cardFor(task) {
+function cardFor(task, calendar) {
+  const isPreview = Boolean(calendar?.preview);
   const hasItems = task.items.length > 0;
-  const checked = task.items.filter(item => item.done).length;
-  const card = element('article', 'card' + (hasItems ? ' with-items' : '') + (task.done ? ' done' : ''));
+  const checked = isPreview ? 0 : task.items.filter(item => item.done).length;
+  const done = !isPreview && task.done;
+  const card = element('article', 'card' + (hasItems ? ' with-items' : '') + (done ? ' done' : ''));
   const top = element('div', 'card-top');
   const title = element('div', 'title');
-  const all = checkbox(task.title, task.done, done => applyState(LocalTodo.setDone(task.id, -1, done)));
+  const all = checkbox(task.title, done, checked => applyState(LocalTodo.setDone(task.id, -1, checked)));
+  all.disabled = isPreview;
   all.indeterminate = checked > 0 && checked < task.items.length;
   title.append(all, editButton(task.title, task, -1));
   const meta = element('div', 'meta');
-  if (task.due) meta.append(element('span', 'time', timeText(task.due, task.daily) + (task.reminder ? ' 事项' : '')));
-  if (task.reminder) meta.append(element('span', 'time reminder', timeText(task.reminder, task.daily) + ' 提醒'));
-  if (task.daily && !task.due && !task.reminder) meta.append(element('span', '', '每天'));
-  if (hasItems) meta.append(element('span', 'progress', checked + ' / ' + task.items.length + ' 完成'));
+  if (calendar) {
+    calendarMeta(meta, calendar);
+  } else {
+    if (task.due) meta.append(element('span', 'time', timeText(task.due, task.daily) + (task.reminder ? ' 事项' : '')));
+    if (task.reminder) meta.append(element('span', 'time reminder', timeText(task.reminder, task.daily) + ' 提醒'));
+    if (task.daily && !task.due && !task.reminder) meta.append(element('span', '', '每天'));
+  }
+  if (hasItems && !isPreview) meta.append(element('span', 'progress', checked + ' / ' + task.items.length + ' 完成'));
   top.append(title, meta);
   card.append(top);
   if (hasItems) {
@@ -155,8 +167,10 @@ function cardFor(task) {
     list.setAttribute('aria-label', task.title + '的检查项');
     task.items.forEach((item, index) => {
       const row = element('div', 'subtask');
-      row.append(checkbox(item.label, item.done, done => applyState(LocalTodo.setDone(task.id, index, done))),
-        editButton(item.label, task, index));
+      const box = checkbox(item.label, !isPreview && item.done, checked =>
+        applyState(LocalTodo.setDone(task.id, index, checked)));
+      box.disabled = isPreview;
+      row.append(box, editButton(item.label, task, index));
       list.append(row);
     });
     card.append(list);
@@ -167,7 +181,7 @@ function cardFor(task) {
 function sectionFor(label, entries) {
   const section = element('section', 'section');
   const cards = element('div', 'cards');
-  cards.append(...entries.map(cardFor));
+  cards.append(...entries.map(task => cardFor(task)));
   section.append(element('h2', '', label), cards);
   return section;
 }
@@ -194,7 +208,7 @@ function render() {
   const done = state.tasks.filter(task => task.done);
   completed.hidden = !done.length;
   document.querySelector('#completed-label').textContent = '已完成 · ' + done.length;
-  document.querySelector('#completed-cards').replaceChildren(...done.map(cardFor));
+  document.querySelector('#completed-cards').replaceChildren(...done.map(task => cardFor(task)));
 
   reminderSwitch.setAttribute('aria-checked', String(state.enabled));
   preview.disabled = !state.enabled;
@@ -202,6 +216,7 @@ function render() {
   reminderAccess.hidden = !state.enabled || !available.some(task => task.reminder?.minuteOfDay != null) ||
     (state.notificationAccess && state.exactAlarmAccess);
   reminderAccess.textContent = state.notificationAccess ? '设置准时提醒' : '允许通知';
+  views.update(state.tasks);
 }
 
 document.querySelector('#composer').addEventListener('submit', event => {
@@ -217,6 +232,7 @@ document.querySelector('#composer').addEventListener('submit', event => {
     field.value = '';
     field.blur();
     showFeedback('已添加', result.addedId);
+    views.showAdded(state.tasks.find(task => task.id === result.addedId));
   }
 });
 

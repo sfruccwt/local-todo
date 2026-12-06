@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>本地待办</title>
+  <link rel="stylesheet" href="calendar.css">
   <style>
     :root {
       --ink: #24252b;
@@ -306,11 +307,37 @@
     </form>
     <p class="feedback" id="feedback" role="status" hidden></p>
 
-    <div id="active"></div>
-    <details id="completed" class="section">
-      <summary id="completed-label">已完成</summary>
-      <div id="completed-cards" class="cards"></div>
-    </details>
+    <nav class="view-switch" aria-label="待办视图">
+      <button type="button" id="show-list" aria-controls="list-view" aria-pressed="true">清单</button>
+      <button type="button" id="show-calendar" aria-controls="calendar-view" aria-pressed="false">日历</button>
+    </nav>
+    <div id="list-view">
+      <div id="active"></div>
+      <details id="completed" class="section">
+        <summary id="completed-label">已完成</summary>
+        <div id="completed-cards" class="cards"></div>
+      </details>
+    </div>
+    <div id="calendar-view" hidden>
+      <section class="month-calendar" aria-labelledby="calendar-month">
+        <header class="calendar-heading">
+          <h2 id="calendar-month" aria-live="polite"></h2>
+          <div class="calendar-controls">
+            <button type="button" class="month-arrow" id="calendar-prev" aria-label="上个月">‹</button>
+            <button type="button" id="calendar-today">今天</button>
+            <button type="button" class="month-arrow" id="calendar-next" aria-label="下个月">›</button>
+          </div>
+        </header>
+        <div class="calendar-week" aria-hidden="true">
+          <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+        </div>
+        <div class="calendar-grid" id="calendar-grid"></div>
+      </section>
+      <section class="calendar-agenda" aria-labelledby="calendar-date">
+        <h2 id="calendar-date"></h2>
+        <div class="cards" id="calendar-items"></div>
+      </section>
+    </div>
   </main>
 
   <dialog id="content-editor" class="content-editor" aria-labelledby="editor-title">
@@ -335,6 +362,7 @@
     </form>
   </dialog>
 
+  <script src="calendar.js"></script>
   <script src="parser.js"></script>
   <script src="app.js"></script>
 </body>
