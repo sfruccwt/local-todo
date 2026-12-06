@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
@@ -17,11 +18,15 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
     private static final String HOME = "file:///android_asset/index.html";
+    private static final int OPEN_TASKS = 2;
     private WebView view;
 
     @Override
@@ -48,6 +53,28 @@ public final class MainActivity extends Activity {
         super.onResume();
         ReminderReceiver.refresh(getApplicationContext());
         reloadTasks();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != OPEN_TASKS || result != RESULT_OK || data == null || data.getData() == null) return;
+        String message;
+        try (InputStreamReader reader = new InputStreamReader(
+                getContentResolver().openInputStream(data.getData()), StandardCharsets.UTF_8)) {
+            StringBuilder json = new StringBuilder();
+            char[] buffer = new char[4096];
+            int count;
+            while ((count = reader.read(buffer)) != -1) json.append(buffer, 0, count);
+            int added = TaskStore.importPending(this, new JSONObject(json.toString()).getJSONArray("tasks"));
+            ReminderReceiver.refresh(this);
+            reloadTasks();
+            message = added > 0 ? "已导入 " + added + " 条待办" : "没有可导入的新待办";
+        } catch (IOException | JSONException | RuntimeException e) {
+            Log.w("LocalTodo", "Import failed: " + e.getClass().getSimpleName());
+            message = "导入失败，请选择本地待办 JSON 文件";
+        }
+        view.evaluateJavascript("showFeedback(" + JSONObject.quote(message) + ")", null);
     }
 
     @Override
@@ -86,6 +113,14 @@ public final class MainActivity extends Activity {
     }
 
     public final class Bridge {
+        @JavascriptInterface public void openImport() {
+            runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*")
+                    .putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(
+                            "com.android.externalstorage.documents", "primary:Download")), OPEN_TASKS));
+        }
+
         @JavascriptInterface public String read() {
             try {
                 return snapshot();

@@ -8,6 +8,9 @@ const clockPattern = new RegExp(
   '\\s*(?:(半)|([零一二两三四五六七八九十\\d]{1,3})\\s*分?)?)'
 );
 const datePattern = new RegExp('^(' + dateWords + ')\\s*');
+const reminderWords = '提醒(?:我)?|(?:叫我|通知我)(?!们|方|司|爸|妈)';
+const remindVerb = new RegExp('^(?:' + reminderWords + ')\\s*');
+const trailingReminder = new RegExp('[，,；;]([^，,；;]+(?:' + reminderWords + '))[。！!]?$');
 const longDate = new Intl.DateTimeFormat('zh-CN', {
   month: 'long', day: 'numeric', weekday: 'long'
 });
@@ -103,7 +106,6 @@ function parseTask(value, base = new Date()) {
   const daily = repeat.test(raw);
   const source = raw.replace(repeat, '');
   const first = readWhen(source, base);
-  const remindVerb = /^提醒(?:我)?\s*/;
   let reminder = null;
   let due = null;
   let body = source;
@@ -116,7 +118,7 @@ function parseTask(value, base = new Date()) {
   } else {
     due = first.when;
     body = first.rest;
-    const suffix = body.match(/[，,；;]([^，,；;]+提醒(?:我)?)[。！!]?$/);
+    const suffix = body.match(trailingReminder);
     if (suffix) {
       const last = readWhen(suffix[1].trim(), base);
       if (last.when && remindVerb.test(last.rest)) {

@@ -19,6 +19,20 @@ const reversed = parse('明天下午三点交材料，今天下午四点提醒�
 assert.deepEqual(reversed.due, twoTimes.due);
 assert.deepEqual(reversed.reminder, twoTimes.reminder);
 
+for (const phrase of ['今天下午四点叫我明天下午三点交材料', '今天下午四点通知我明天下午三点交材料',
+  '明天下午三点交材料，今天下午四点通知我']) {
+  const parsed = parse(phrase);
+  assert.equal(parsed.title, twoTimes.title);
+  assert.deepEqual(parsed.due, twoTimes.due);
+  assert.deepEqual(parsed.reminder, twoTimes.reminder);
+}
+
+for (const phrase of ['今晚七点看一下 A', '今晚七点记得看一下 A', '今晚七点通知我们组开会', '今晚七点叫我妈回来']) {
+  const parsed = parse(phrase);
+  assert.deepEqual(parsed.due, { day: day(6), minuteOfDay: 1140 });
+  assert.equal(parsed.reminder, null);
+}
+
 const contextDate = parse('今天下午四点整理明天看房要用的材料');
 assert.equal(contextDate.title, '整理明天看房要用的材料');
 assert.deepEqual(contextDate.due, { day: day(6), minuteOfDay: 960 });

@@ -93,6 +93,7 @@ function applyState(json) {
 }
 
 window.refreshTasks = () => applyState(LocalTodo.read());
+document.querySelector('#import-tasks').addEventListener('click', () => LocalTodo.openImport());
 
 function checkbox(name, checked, onChange) {
   const input = document.createElement('input');

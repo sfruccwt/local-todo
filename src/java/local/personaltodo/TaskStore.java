@@ -6,6 +6,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -64,23 +66,57 @@ final class TaskStore {
     static synchronized String add(Context context, String input) throws JSONException {
         JSONObject data = new JSONObject(input);
         JSONObject state = load(context);
-        JSONObject task = new JSONObject();
         String id = UUID.randomUUID().toString();
-        task.put("id", id);
-        task.put("raw", requiredText(data, "raw"));
-        task.put("created", LocalDate.now().toString());
-        updateDetails(task, data);
-        JSONArray items = new JSONArray();
+        JSONObject task = newTask(id, data);
+        JSONArray items = task.getJSONArray("items");
         JSONArray requestedItems = data.getJSONArray("items");
         for (int i = 0; i < requestedItems.length(); i++) {
             String label = requestedItems.getString(i).trim();
             if (label.isEmpty()) throw new IllegalArgumentException("检查项不能为空");
             items.put(new JSONObject().put("label", label));
         }
-        task.put("items", items);
         state.getJSONArray("tasks").put(task);
         persist(context, state);
         return id;
+    }
+
+    static synchronized int importPending(Context context, JSONArray incoming) throws JSONException {
+        JSONObject state = load(context);
+        JSONArray tasks = state.getJSONArray("tasks");
+        Set<String> ids = new HashSet<>();
+        for (int i = 0; i < tasks.length(); i++) ids.add(tasks.getJSONObject(i).getString("id"));
+
+        int added = 0;
+        for (int i = 0; i < incoming.length(); i++) {
+            JSONObject data = incoming.getJSONObject(i);
+            if (data.getBoolean("done")) continue;
+            String id = requiredText(data, "id");
+            if (!ids.add(id)) continue;
+            JSONObject task = newTask(id, data);
+            LocalDate occurrence = occurrenceFor(task, LocalDate.now());
+            JSONArray items = task.getJSONArray("items");
+            JSONArray sourceItems = data.getJSONArray("items");
+            for (int j = 0; j < sourceItems.length(); j++) {
+                JSONObject source = sourceItems.getJSONObject(j);
+                JSONObject item = new JSONObject().put("label", requiredText(source, "label"));
+                setMarked(item, task, occurrence, source.getBoolean("done"));
+                items.put(item);
+            }
+            tasks.put(task);
+            added++;
+        }
+        if (added > 0) persist(context, state);
+        return added;
+    }
+
+    private static JSONObject newTask(String id, JSONObject data) throws JSONException {
+        JSONObject task = new JSONObject();
+        task.put("id", id);
+        task.put("raw", requiredText(data, "raw"));
+        task.put("created", LocalDate.now().toString());
+        task.put("items", new JSONArray());
+        updateDetails(task, data);
+        return task;
     }
 
     static synchronized void update(Context context, String id, String input) throws JSONException {
