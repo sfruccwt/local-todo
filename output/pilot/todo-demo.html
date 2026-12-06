@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>本地待办 · 交互原型</title>
+  <style>
+    :root {
+      --ink: #24252b;
+      --subtle: #616572;
+      --paper: #ffffff;
+      --surface: #fbfbfd;
+      --line: #e3e4e7;
+      --accent: #4570f9;
+      --accent-text: #3256c9;
+      --accent-hover: #365edc;
+      --accent-soft: #f3f6ff;
+      --accent-border: #d7e1fe;
+      --focus: #527bfa;
+      font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+      color: var(--ink);
+      background: #f2f2f6;
+      font-synthesis: none;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; min-height: 100vh; }
+    button, textarea, input { font: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 3px;
+    }
+
+    .app {
+      max-width: 560px;
+      margin: 30px auto;
+      padding: 30px 30px 22px;
+      border: 1px solid var(--line);
+      border-radius: 30px;
+      background: var(--surface);
+      box-shadow: 0 14px 46px rgb(31 43 75 / 8%);
+    }
+
+    .header, .composer-actions, .card-top, .notification {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .header { margin-bottom: 24px; }
+    h1, h2, p { margin: 0; }
+    h1 { margin-top: 3px; font-size: 33px; letter-spacing: -.07em; line-height: 1.25; }
+    .date { font-size: 13px; color: var(--subtle); }
+    .reminder-controls { display: grid; justify-items: end; gap: 5px; }
+    .switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 5px 8px 5px 11px;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      background: var(--paper);
+      white-space: nowrap;
+      color: var(--ink);
+      font-size: 13px;
+    }
+    .switch-knob {
+      width: 27px;
+      height: 16px;
+      padding: 2px;
+      border-radius: 20px;
+      background: #777b87;
+    }
+    .switch-knob::after {
+      display: block;
+      width: 12px;
+      height: 12px;
+      background: white;
+      border-radius: 50%;
+      content: "";
+    }
+    .switch[aria-checked="true"] .switch-knob { background: var(--accent); }
+    .switch[aria-checked="true"] .switch-knob::after { margin-left: auto; }
+    .quiet-action {
+      min-height: 32px;
+      padding: 4px 8px;
+      border: 0;
+      border-radius: 8px;
+      color: var(--accent-text);
+      background: transparent;
+      font-size: 13px;
+    }
+    .quiet-action:hover { background: var(--accent-soft); }
+    .quiet-action:disabled { cursor: default; opacity: .54; }
+
+    .composer {
+      padding: 13px;
+      border: 1px solid var(--accent-border);
+      border-radius: 17px;
+      background: var(--paper);
+    }
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 67px;
+      resize: vertical;
+      padding: 5px 8px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--ink);
+      font-size: 16px;
+      line-height: 1.55;
+    }
+    textarea::placeholder { color: var(--subtle); }
+    .primary {
+      min-height: 42px;
+      padding: 0 17px;
+      border: 0;
+      border-radius: 11px;
+      color: white;
+      background: var(--accent);
+      font-size: 19px;
+      font-weight: 700;
+    }
+    .primary:hover { background: var(--accent-hover); }
+    .feedback { padding: 6px 2px 0; color: var(--subtle); font-size: 13px; }
+
+    .notification {
+      align-items: start;
+      margin: -8px 0 15px;
+      padding: 10px 12px;
+      border: 1px solid var(--accent-border);
+      border-radius: 14px;
+      background: var(--accent-soft);
+    }
+    .notification strong { display: block; margin-top: 3px; font-size: 15px; }
+    .notification .quiet-action { flex: none; }
+    .section { margin-top: 21px; }
+    h2, summary { font-size: 14px; font-weight: 750; color: var(--subtle); }
+    h2 { margin-bottom: 9px; }
+    .cards { display: grid; gap: 8px; }
+    .card {
+      padding: 13px 15px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper);
+    }
+    .card.with-items { border-color: var(--accent-border); }
+    .card-top { align-items: start; }
+    .title {
+      display: flex;
+      align-items: start;
+      gap: 10px;
+      flex: 1;
+      min-width: 0;
+      line-height: 1.45;
+    }
+    .edit-content {
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      font: inherit;
+      overflow-wrap: anywhere;
+    }
+    .edit-content:hover { text-decoration: underline; text-underline-offset: 3px; }
+    .card input[type="checkbox"] {
+      width: 19px;
+      height: 19px;
+      margin: 2px 0 0;
+      flex: 0 0 19px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .card.with-items .title { font-weight: 680; }
+    .meta { flex: 0 0 auto; color: var(--subtle); font-size: 12px; line-height: 1.65; text-align: right; }
+    .meta span { display: block; }
+    .meta .time { font-variant-numeric: tabular-nums; }
+    .card.with-items .meta .reminder { color: var(--accent-text); font-weight: 650; }
+    .subtasks {
+      margin: 11px 0 0 28px;
+      padding: 4px 8px;
+      border-radius: 11px;
+      background: var(--accent-soft);
+    }
+    .subtask {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 37px;
+      padding: 3px 5px;
+      font-size: 15px;
+    }
+    .subtask + .subtask { border-top: 1px solid var(--accent-border); }
+    .subtask:has(input:checked) .edit-content, .done .title .edit-content {
+      color: var(--subtle);
+      text-decoration: line-through;
+    }
+    .progress { color: var(--subtle); font-size: 12px; }
+    .message { padding: 10px 0; color: var(--subtle); font-size: 14px; }
+    details.section { border-top: 1px solid var(--line); padding-top: 12px; }
+    details.section .cards { margin-top: 9px; }
+    summary { padding: 5px 0; cursor: pointer; }
+
+    .content-editor {
+      width: min(440px, calc(100% - 32px));
+      padding: 21px;
+      border: 1px solid var(--line);
+      border-radius: 19px;
+      background: var(--paper);
+      color: var(--ink);
+      box-shadow: 0 16px 48px rgb(31 43 75 / 16%);
+    }
+    .content-editor::backdrop { background: rgb(36 37 43 / 34%); }
+    .content-editor h2 { margin-bottom: 12px; font-size: 17px; color: var(--ink); }
+    .content-editor textarea {
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .editor-actions { display: flex; justify-content: end; gap: 8px; margin-top: 13px; }
+
+    @media (max-width: 590px) {
+      .app {
+        min-height: 100dvh;
+        margin: 0 auto;
+        padding: 20px 17px;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+      }
+      .header { margin-bottom: 18px; }
+      .content-editor {
+        inset: auto 0 0;
+        width: 100%;
+        max-width: 560px;
+        margin: 0 auto;
+        padding-bottom: max(21px, env(safe-area-inset-bottom));
+        border-radius: 19px 19px 0 0;
+      }
+    }
+    @media (max-width: 360px) {
+      .card-top { flex-wrap: wrap; gap: 3px 10px; }
+      .meta { margin-left: 29px; text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div>
+        <p id="today-date" class="date"></p>
+        <h1>待办</h1>
+      </div>
+      <div class="reminder-controls">
+        <button type="button" id="reminders" class="switch" role="switch" aria-checked="true">
+          静音通知 <span class="switch-knob" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="preview-reminder" class="quiet-action">预览通知</button>
+      </div>
+    </header>
+
+    <aside id="notification" class="notification" aria-label="静音通知预览" hidden>
+      <div role="status">
+        <p class="date">通知预览 <span id="notification-time"></span></p>
+        <strong id="notification-title"></strong>
+      </div>
+      <button type="button" id="dismiss-reminder" class="quiet-action">关闭</button>
+    </aside>
+
+    <form id="composer" class="composer" autocomplete="off">
+      <textarea id="text" rows="2" required aria-label="一句话录入待办" placeholder="打字，或用输入法说一句"></textarea>
+      <div class="composer-actions">
+        <button type="button" id="example" class="quiet-action">填入 A、B 示例</button>
+        <button type="submit" class="primary">添加</button>
+      </div>
+    </form>
+    <p class="feedback" id="feedback" role="status" hidden></p>
+
+    <div id="active"></div>
+    <details id="completed" class="section">
+      <summary id="completed-label">已完成</summary>
+      <div id="completed-cards" class="cards"></div>
+    </details>
+  </main>
+
+  <dialog id="content-editor" class="content-editor" aria-labelledby="editor-title">
+    <form id="editor-form">
+      <h2 id="editor-title">编辑内容</h2>
+      <textarea id="editor-text" aria-label="编辑内容" rows="2" required autofocus></textarea>
+      <div class="editor-actions">
+        <button type="button" id="cancel-edit" class="quiet-action">取消</button>
+        <button type="submit" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    const example = '今晚 7 点提醒我看一下 A，也看一下 B';
+    const digits = '零一二三四五六七八九';
+    const dateWords = '今天|今晚|明天|明早|明晚|后天';
+    const dayParts = '凌晨|早上|上午|中午|下午|傍晚|晚上|晚';
+    const clockPattern = new RegExp(
+      '^(?:(' + dateWords + ')\\s*)?(?:(' + dayParts + ')\\s*)?' +
+      '(?:(\\d{1,2})[:：](\\d{2})|([零一二两三四五六七八九十\\d]{1,3})\\s*(?:点|时)' +
+      '\\s*(?:(半)|([零一二两三四五六七八九十\\d]{1,3})\\s*分?)?)'
+    );
+    const datePattern = new RegExp('^(' + dateWords + ')\\s*');
+    const longDate = new Intl.DateTimeFormat('zh-CN', {
+      month: 'long', day: 'numeric', weekday: 'long'
+    });
+    const shortDate = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' });
+
+    function numeral(word) {
+      if (/^\d+$/.test(word)) return Number(word);
+      const value = word.replaceAll('两', '二');
+      if (value.includes('十')) {
+        const [tens, units] = value.split('十');
+        return (tens ? digits.indexOf(tens) : 1) * 10 + (units ? digits.indexOf(units) : 0);
+      }
+      return digits.indexOf(value);
+    }
+
+    function readWhen(value, base) {
+      const clock = value.match(clockPattern);
+      const day = clock ? clock[1] : value.match(datePattern)?.[1];
+      if (!day && !clock) return { when: null, rest: value };
+
+      const dayPart = clock?.[2] || '';
+      let minuteOfDay = null;
+      if (clock) {
+        let hour = numeral(clock[3] || clock[5]);
+        const minutes = clock[4] ? Number(clock[4]) : clock[6] ? 30 : clock[7] ? numeral(clock[7]) : 0;
+        if (hour < 0 || hour > 23 || minutes < 0 || minutes > 59) return { when: null, rest: value };
+        if (hour < 12 && (/晚/.test(day || '') || /下午|傍晚|晚上|晚|中午/.test(dayPart))) hour += 12;
+        minuteOfDay = hour * 60 + minutes;
+      }
+
+      const date = new Date(base);
+      date.setHours(0, 0, 0, 0);
+      const offset = day === '后天' ? 2 : /^明/.test(day || '') ? 1 : 0;
+      date.setDate(date.getDate() + offset);
+      const prefix = clock?.[0] || value.match(datePattern)[0];
+      return {
+        when: { day: date.getTime(), minuteOfDay },
+        rest: value.slice(prefix.length).trim()
+      };
+    }
+
+    function trimClause(value) {
+      return value.replace(/^[，,、；;。\s]+|[，,、；;。\s]+$/g, '');
+    }
+
+    function readItems(body) {
+      const parts = body.split(/[，,；;]\s*(?:也|再|还要|并且|以及)\s*/)
+        .map(trimClause).filter(Boolean);
+      if (parts.length < 2) return { title: body, items: [] };
+      const views = parts.map(part => part.match(/^(?:看一下|看一眼|看看|查看)\s*(.+)$/)?.[1]);
+      const allViews = views.every(Boolean);
+      const labels = allViews ? views : parts;
+      const title = allViews ? '查看 ' + labels.join(' 和 ') : '一起处理';
+      return { title, items: labels.map(label => ({ label, done: false })) };
+    }
+
+    function parseTask(value, base = new Date()) {
+      const raw = value.trim();
+      const repeat = /^(?:每天|每日)\s*/;
+      const daily = repeat.test(raw);
+      const source = raw.replace(repeat, '');
+      const first = readWhen(source, base);
+      const remindVerb = /^提醒(?:我)?\s*/;
+      let reminder = null;
+      let due = null;
+      let body = source;
+      if (first.when && remindVerb.test(first.rest)) {
+        reminder = first.when;
+        const action = readWhen(first.rest.replace(remindVerb, ''), base);
+        due = action.when;
+        body = action.rest;
+      } else {
+        due = first.when;
+        body = first.rest;
+        const suffix = body.match(/[，,；;]([^，,；;]+提醒(?:我)?)[。！!]?$/);
+        if (suffix) {
+          const last = readWhen(suffix[1].trim(), base);
+          if (last.when && remindVerb.test(last.rest)) {
+            reminder = last.when;
+            body = body.slice(0, suffix.index);
+          }
+        }
+      }
+      if (daily && due?.minuteOfDay != null && !reminder) reminder = due;
+      return { raw, due, reminder, daily, done: false, ...readItems(trimClause(body) || raw) };
+    }
+
+    const tasks = [
+      parseTask(example),
+      parseTask('每天早上九点提醒我扫一眼待办'),
+      parseTask('明天下午三点交材料，今天下午四点提醒我'),
+      parseTask('明天取快递'),
+      parseTask('买个插座')
+    ];
+    const field = document.querySelector('#text');
+    const completed = document.querySelector('#completed');
+    const feedback = document.querySelector('#feedback');
+    const reminderSwitch = document.querySelector('#reminders');
+    const preview = document.querySelector('#preview-reminder');
+    const notification = document.querySelector('#notification');
+    const editor = document.querySelector('#content-editor');
+    const editorText = document.querySelector('#editor-text');
+    let lastAdded = null;
+    let saveContent;
+
+    function element(tag, className, content) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (content) node.textContent = content;
+      return node;
+    }
+
+    function today() {
+      return new Date().setHours(0, 0, 0, 0);
+    }
+
+    function timeText(when, daily = false) {
+      const date = new Date(when.day);
+      const tomorrow = new Date(today());
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const day = daily ? '每天' : when.day === today() ? '今天' :
+        when.day === tomorrow.getTime() ? '明天' : shortDate.format(date);
+      if (when.minuteOfDay == null) return day;
+      const hour = String(Math.floor(when.minuteOfDay / 60)).padStart(2, '0');
+      const min = String(when.minuteOfDay % 60).padStart(2, '0');
+      return day + ' ' + hour + ':' + min;
+    }
+
+    function checkbox(name, checked, onChange) {
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = checked;
+      input.setAttribute('aria-label', name);
+      input.addEventListener('change', () => onChange(input.checked));
+      return input;
+    }
+
+    function editButton(value, heading, onSave) {
+      const button = element('button', 'edit-content', value);
+      button.type = 'button';
+      button.setAttribute('aria-label', '编辑 ' + value);
+      button.addEventListener('click', () => {
+        document.querySelector('#editor-title').textContent = heading;
+        editorText.value = value;
+        editorText.setCustomValidity('');
+        saveContent = onSave;
+        editor.showModal();
+        editorText.select();
+      });
+      return button;
+    }
+
+    function cardFor(task) {
+      const hasItems = task.items.length > 0;
+      const checked = task.items.filter(item => item.done).length;
+      const card = element('article', 'card' + (hasItems ? ' with-items' : '') + (task.done ? ' done' : ''));
+      const top = element('div', 'card-top');
+      const title = element('div', 'title');
+      const all = checkbox(task.title, task.done, done => {
+        task.done = done;
+        task.items.forEach(item => { item.done = done; });
+        render();
+      });
+      all.indeterminate = checked > 0 && checked < task.items.length;
+      title.append(all, editButton(task.title, '编辑待办', value => { task.title = value; }));
+      const meta = element('div', 'meta');
+      if (task.due) meta.append(element('span', 'time', timeText(task.due, task.daily) + (task.reminder ? ' 事项' : '')));
+      if (task.reminder) meta.append(element('span', 'time reminder', timeText(task.reminder, task.daily) + ' 提醒'));
+      if (hasItems) meta.append(element('span', 'progress', checked + ' / ' + task.items.length + ' 完成'));
+      top.append(title, meta);
+      card.append(top);
+      if (hasItems) {
+        const list = element('div', 'subtasks');
+        list.setAttribute('role', 'group');
+        list.setAttribute('aria-label', task.title + '的检查项');
+        for (const item of task.items) {
+          const row = element('div', 'subtask');
+          row.append(checkbox(item.label, item.done, done => {
+            item.done = done;
+            task.done = task.items.every(entry => entry.done);
+            render();
+          }), editButton(item.label, '编辑检查项', value => { item.label = value; }));
+          list.append(row);
+        }
+        card.append(list);
+      }
+      return card;
+    }
+
+    function sectionFor(label, entries) {
+      const section = element('section', 'section');
+      const cards = element('div', 'cards');
+      cards.append(...entries.map(cardFor));
+      section.append(element('h2', '', label), cards);
+      return section;
+    }
+
+    function render() {
+      const available = tasks.filter(task => !task.done);
+      const nowDay = today();
+      const scheduledDay = task => task.reminder?.day === nowDay
+        ? nowDay : task.due?.day ?? task.reminder?.day;
+      const current = available.filter(task => scheduledDay(task) <= nowDay);
+      const later = available.filter(task => scheduledDay(task) > nowDay);
+      const unscheduled = available.filter(task => scheduledDay(task) == null);
+      const active = document.querySelector('#active');
+      active.replaceChildren();
+      if (current.length) active.append(sectionFor('今天', current));
+      if (later.length) active.append(sectionFor('以后', later));
+      if (unscheduled.length) active.append(sectionFor('未安排', unscheduled));
+      if (!available.length) active.append(element('p', 'message', '待办都完成了'));
+      const done = tasks.filter(task => task.done);
+      completed.hidden = !done.length;
+      document.querySelector('#completed-label').textContent = '已完成 · ' + done.length;
+      document.querySelector('#completed-cards').replaceChildren(...done.map(cardFor));
+    }
+
+    document.querySelector('#today-date').textContent = longDate.format(new Date());
+    editorText.addEventListener('input', () => editorText.setCustomValidity(''));
+    document.querySelector('#cancel-edit').addEventListener('click', () => editor.close());
+    document.querySelector('#editor-form').addEventListener('submit', event => {
+      event.preventDefault();
+      const value = editorText.value.trim();
+      if (!value) {
+        editorText.setCustomValidity('请输入内容');
+        editorText.reportValidity();
+        return;
+      }
+      saveContent(value);
+      editor.close();
+      render();
+    });
+    document.querySelector('#example').addEventListener('click', () => {
+      field.value = example;
+      field.focus();
+    });
+    document.querySelector('#composer').addEventListener('submit', event => {
+      event.preventDefault();
+      if (!field.value.trim()) return;
+      lastAdded = parseTask(field.value);
+      tasks.unshift(lastAdded);
+      field.value = '';
+      feedback.hidden = false;
+      feedback.textContent = '已添加';
+      const undo = element('button', 'quiet-action', '撤销');
+      undo.type = 'button';
+      undo.addEventListener('click', () => {
+        const index = tasks.indexOf(lastAdded);
+        if (index >= 0) tasks.splice(index, 1);
+        feedback.replaceChildren();
+        feedback.hidden = true;
+        lastAdded = null;
+        render();
+      });
+      feedback.append(' ', undo);
+      render();
+    });
+    reminderSwitch.addEventListener('click', () => {
+      const checked = reminderSwitch.getAttribute('aria-checked') === 'true';
+      reminderSwitch.setAttribute('aria-checked', String(!checked));
+      preview.disabled = checked;
+      notification.hidden = true;
+    });
+    preview.addEventListener('click', () => {
+      const task = tasks.find(entry => entry.reminder && !entry.done);
+      if (!task) {
+        document.querySelector('#notification-time').textContent = '';
+        document.querySelector('#notification-title').textContent = '当前没有待提醒的事项';
+      } else {
+        document.querySelector('#notification-time').textContent = timeText(task.reminder, task.daily);
+        document.querySelector('#notification-title').textContent = task.title;
+      }
+      notification.hidden = false;
+    });
+    document.querySelector('#dismiss-reminder').addEventListener('click', () => {
+      notification.hidden = true;
+      preview.focus();
+    });
+    render();
+  </script>
+</body>
+</html>
