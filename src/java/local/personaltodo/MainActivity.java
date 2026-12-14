@@ -32,8 +32,8 @@ public final class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Color.rgb(251, 251, 253));
-        getWindow().setNavigationBarColor(Color.rgb(251, 251, 253));
+        getWindow().setStatusBarColor(Color.rgb(229, 241, 255));
+        getWindow().setNavigationBarColor(Color.WHITE);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         view = new WebView(this);
@@ -89,7 +89,7 @@ public final class MainActivity extends Activity {
     }
 
     private String snapshot() throws JSONException {
-        JSONObject data = TaskStore.read(getApplicationContext());
+        JSONObject data = TaskStore.read(getApplicationContext(), true);
         NotificationManager manager = getSystemService(NotificationManager.class);
         data.put("notificationAccess", manager.areNotificationsEnabled());
         data.put("exactAlarmAccess", ReminderReceiver.canSetExact(this));
@@ -169,6 +169,24 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface public String setEnabled(boolean enabled) {
             return change(() -> TaskStore.setEnabled(getApplicationContext(), enabled));
+        }
+
+        @JavascriptInterface public String setInputTrial(boolean enabled) {
+            try {
+                TaskStore.setInputTrial(getApplicationContext(), enabled);
+                return snapshot();
+            } catch (JSONException | RuntimeException e) {
+                return error(e);
+            }
+        }
+
+        @JavascriptInterface public String clearInputTrial() {
+            try {
+                TaskStore.clearInputTrial(getApplicationContext());
+                return snapshot();
+            } catch (JSONException | RuntimeException e) {
+                return error(e);
+            }
         }
 
         @JavascriptInterface public void openNotificationAccess() {

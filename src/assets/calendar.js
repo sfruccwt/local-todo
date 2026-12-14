@@ -8,19 +8,21 @@ function calendarEntry(task, day, currentDay) {
     task.reminder && { kind: '提醒', ...task.reminder }
   ].filter(Boolean);
   const actual = slots.filter(slot => slot.day === day);
-  if (!task.daily) return actual.length ? { slots: actual, preview: false } : null;
+  if (!task.daily && !task.weekly) return actual.length ? { slots: actual, preview: false } : null;
+  const matches = start => day >= start &&
+    (!task.weekly || new Date(day).getDay() === new Date(start).getDay());
 
   if (!slots.length) {
     const occurrence = task.occurrence
       ? calendarStart(task.occurrence + 'T00:00:00') : currentDay;
-    return day < occurrence ? null : {
-      slots: [{ kind: '每天重复', day, minuteOfDay: null }],
+    return !matches(occurrence) ? null : {
+      slots: [{ kind: task.weekly ? '每周重复' : '每天重复', day, minuteOfDay: null }],
       preview: day > currentDay
     };
   }
 
   const preview = day > currentDay;
-  const matching = preview ? slots.filter(slot => slot.day <= day) : actual;
+  const matching = preview ? slots.filter(slot => matches(slot.day)) : actual;
   return matching.length ? { slots: matching, preview } : null;
 }
 

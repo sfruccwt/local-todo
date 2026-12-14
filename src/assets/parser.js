@@ -8,7 +8,7 @@ const clockPattern = new RegExp(
   '\\s*(?:(半)|([零一二两三四五六七八九十\\d]{1,3})\\s*分?)?)'
 );
 const datePattern = new RegExp('^(' + dateWords + ')\\s*');
-const reminderWords = '提醒(?:我)?|(?:叫我|通知我)(?!们|方|司|爸|妈)';
+const reminderWords = '提醒(?:我(?:一下)?)?|(?:叫我|通知我)(?!们|方|司|爸|妈)';
 const remindVerb = new RegExp('^(?:' + reminderWords + ')\\s*');
 const trailingReminder = new RegExp('[，,；;]([^，,；;]+(?:' + reminderWords + '))[。！!]?$');
 const longDate = new Intl.DateTimeFormat('zh-CN', {
@@ -19,6 +19,7 @@ const shortDate = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeri
 function numeral(word) {
   if (/^\d+$/.test(word)) return Number(word);
   const value = word.replaceAll('两', '二');
+  if (value.length === 2 && value[0] === '零') return digits.indexOf(value[1]);
   if (value.includes('十')) {
     const [tens, units] = value.split('十');
     return (tens ? digits.indexOf(tens) : 1) * 10 + (units ? digits.indexOf(units) : 0);
@@ -71,7 +72,8 @@ function readWhen(value, base) {
     let hour = numeral(clock[3] || clock[5]);
     const minutes = clock[4] ? Number(clock[4]) : clock[6] ? 30 : clock[7] ? numeral(clock[7]) : 0;
     if (hour < 0 || hour > 23 || minutes < 0 || minutes > 59) return { when: null, rest: value };
-    if (hour < 12 && (/晚/.test(day || '') || /下午|傍晚|晚上|晚|中午/.test(dayPart))) hour += 12;
+    const pm = /晚/.test(day || '') || /下午|傍晚|晚上|晚/.test(dayPart);
+    if ((pm && hour < 12) || (dayPart === '中午' && hour > 0 && hour < 6)) hour += 12;
     if (hour === 12 && /凌晨/.test(dayPart)) hour = 0;
     minuteOfDay = hour * 60 + minutes;
   }
@@ -86,7 +88,7 @@ function readWhen(value, base) {
 }
 
 function trimClause(value) {
-  return value.replace(/^[，,、；;。\s]+|[，,、；;。\s]+$/g, '');
+  return value.replace(/^[，,、；;。:：\s]+|[，,、；;。:：\s]+$/g, '');
 }
 
 function readItems(body) {
@@ -112,9 +114,12 @@ function parseTask(value, base = new Date()) {
   const actionText = trimClause(first.rest);
   if (first.when && remindVerb.test(actionText)) {
     reminder = first.when;
-    const action = readWhen(actionText.replace(remindVerb, ''), base);
-    due = action.when;
-    body = action.rest;
+    body = trimClause(actionText.replace(remindVerb, ''));
+    const action = readWhen(body, base);
+    if (action.when?.minuteOfDay != null) {
+      due = action.when;
+      body = action.rest;
+    }
   } else {
     due = first.when;
     body = first.rest;

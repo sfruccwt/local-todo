@@ -52,5 +52,25 @@ assert.equal(parse('买个插座').due, null);
 assert.equal(parse('明天交材料').due.minuteOfDay, null);
 assert.deepEqual(parse('12月8日上午十点交材料').due, { day: day(8), minuteOfDay: 600 });
 assert.deepEqual(parse('下周二下午三点交材料').due, { day: day(8), minuteOfDay: 900 });
+
+const trialCases = require('./reminder-first-role-cases.json').test;
+for (const entry of trialCases) {
+  const parsed = parse(entry.text);
+  const expectedDue = entry.due ? parse(entry.due + '办事').due : null;
+  assert.deepEqual(parsed.due, expectedDue, entry.id + ' 事项时间');
+  assert.deepEqual(parsed.reminder, parse(entry.reminder + '办事').due, entry.id + ' 提醒时间');
+  assert.ok(parsed.reminder?.minuteOfDay != null, entry.id + ' 定点提醒');
+  assert.equal(parsed.title, entry.content, entry.id + ' 正文');
+}
+
+const timeWithZero = parse('今天下午七点零五分提醒我一下：明天下午四点二十分交报名费');
+assert.deepEqual(timeWithZero.reminder, { day: day(6), minuteOfDay: 1145 });
+assert.deepEqual(timeWithZero.due, { day: day(7), minuteOfDay: 980 });
+assert.equal(parse('今天中午十一点半提醒我明天下午两点交材料').reminder.minuteOfDay, 690);
+assert.equal(parse('今天中午一点提醒我整理照片').reminder.minuteOfDay, 780);
+
+const background = parse('今天下午四点提醒我明天看房要用的材料');
+assert.equal(background.due, null);
+assert.equal(background.title, '明天看房要用的材料');
 assert.equal(base.getHours(), 14);
 console.log('Natural-language input cases passed.');

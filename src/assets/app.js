@@ -2,14 +2,35 @@ const field = document.querySelector('#text');
 const completed = document.querySelector('#completed');
 const feedback = document.querySelector('#feedback');
 const reminderSwitch = document.querySelector('#reminders');
+const trialSwitch = document.querySelector('#input-trial');
+const clearTrial = document.querySelector('#clear-input-trial');
 const preview = document.querySelector('#preview-reminder');
 const notification = document.querySelector('#notification');
 const reminderAccess = document.querySelector('#reminder-access');
 const editor = document.querySelector('#content-editor');
 const editorText = document.querySelector('#editor-text');
 const schedule = document.querySelector('#task-schedule');
-const editorDaily = document.querySelector('#editor-daily');
+const editorRepeat = document.querySelector('#editor-repeat');
 const deleteTask = document.querySelector('#delete-task');
+const options = document.querySelector('#options');
+document.querySelector('#show-options').addEventListener('click', () => options.showModal());
+document.querySelector('#close-options').addEventListener('click', () => options.close());
+options.addEventListener('close', () => {
+  notification.hidden = true;
+  if (options.contains(feedback)) document.querySelector('.dock').prepend(feedback);
+});
+document.querySelector('.view-switch').addEventListener('click', event => {
+  if (event.target.closest('button')) document.querySelector('.pages').scrollTop = 0;
+});
+
+function sizeComposer() {
+  field.style.height = 'auto';
+  field.style.height = field.scrollHeight + 2 + 'px';
+}
+
+field.addEventListener('input', sizeComposer);
+window.addEventListener('resize', sizeComposer);
+
 let state = { tasks: [], enabled: true };
 let editing;
 let renderedDay;
@@ -54,16 +75,20 @@ function unpackWhen(stored) {
   return { day: new Date(date + 'T00:00:00').getTime(), minuteOfDay: minutes };
 }
 
-function timeText(when, daily) {
+function timeText(when, task) {
   const date = new Date(when.day);
-  const tomorrow = new Date(today());
+  const nowDay = today();
+  const tomorrow = new Date(nowDay);
   tomorrow.setDate(tomorrow.getDate() + 1);
-  const day = daily ? '每天' : when.day === today() ? '今天' :
+  const day = when.day === nowDay ? '今天' :
     when.day === tomorrow.getTime() ? '明天' : shortDate.format(date);
-  return when.minuteOfDay == null ? day : day + ' ' + clockText(when.minuteOfDay);
+  const rule = task.weekly ? '每周' + '日一二三四五六'[date.getDay()] : '每天';
+  const label = task.daily || task.weekly ? (when.day > nowDay ? day + '起' + rule : rule) : day;
+  return when.minuteOfDay == null ? label : label + ' ' + clockText(when.minuteOfDay);
 }
 
 function showFeedback(text, undoId) {
+  if (options.open) options.append(feedback);
   feedback.hidden = false;
   feedback.textContent = text;
   if (undoId) {
@@ -93,7 +118,13 @@ function applyState(json) {
 }
 
 window.refreshTasks = () => applyState(LocalTodo.read());
-document.querySelector('#import-tasks').addEventListener('click', () => LocalTodo.openImport());
+document.querySelector('#import-tasks').addEventListener('click', () => { options.close(); LocalTodo.openImport(); });
+trialSwitch.addEventListener('click', () => applyState(LocalTodo.setInputTrial(!state.inputTrialEnabled)));
+clearTrial.addEventListener('click', () => {
+  if (confirm('清空本机试用记录？已有待办会保留。') && applyState(LocalTodo.clearInputTrial())) {
+    showFeedback('已清空试用记录');
+  }
+});
 
 function checkbox(name, checked, onChange) {
   const input = document.createElement('input');
@@ -119,7 +150,7 @@ function editButton(label, task, itemIndex) {
     if (isTask) {
       fillSchedule('due', task.due);
       fillSchedule('reminder', task.reminder);
-      editorDaily.checked = task.daily;
+      editorRepeat.value = task.weekly ? 'weekly' : task.daily ? 'daily' : 'once';
     }
     editor.showModal();
     editorText.select();
@@ -155,13 +186,21 @@ function cardFor(task, calendar) {
   if (calendar) {
     calendarMeta(meta, calendar);
   } else {
-    if (task.due) meta.append(element('span', 'time', timeText(task.due, task.daily) + (task.reminder ? ' 事项' : '')));
-    if (task.reminder) meta.append(element('span', 'time reminder', timeText(task.reminder, task.daily) + ' 提醒'));
-    if (task.daily && !task.due && !task.reminder) meta.append(element('span', '', '每天'));
+    if (task.due) meta.append(element('span', 'time', timeText(task.due, task) + (task.reminder ? ' 事项' : '')));
+    if (task.reminder) meta.append(element('span', 'time reminder', timeText(task.reminder, task) + ' 提醒'));
+    if ((task.daily || task.weekly) && !task.due && !task.reminder) {
+      meta.append(element('span', '', task.weekly ? '每周' : '每天'));
+    }
+    if (!done && (task.due ?? task.reminder)?.day < today()) meta.append(element('span', 'overdue', '逾期'));
   }
   if (hasItems && !isPreview) meta.append(element('span', 'progress', checked + ' / ' + task.items.length + ' 完成'));
   top.append(title, meta);
   card.append(top);
+  if (task.note) {
+    const note = element('details', 'note');
+    note.append(element('summary', '', '备注'), element('p', '', task.note));
+    card.append(note);
+  }
   if (hasItems) {
     const list = element('div', 'subtasks');
     list.setAttribute('role', 'group');
@@ -179,31 +218,40 @@ function cardFor(task, calendar) {
   return card;
 }
 
-function sectionFor(label, entries) {
-  const section = element('section', 'section');
+function sectionFor(label, entries, kind = '') {
+  const section = element('section', ('section ' + kind).trim());
   const cards = element('div', 'cards');
   cards.append(...entries.map(task => cardFor(task)));
-  section.append(element('h2', '', label), cards);
+  const heading = element('h2', '', label);
+  heading.append(element('span', 'count', String(entries.length)));
+  section.append(heading, cards);
   return section;
+}
+
+function compareSchedule(a, b) {
+  return a.day - b.day || (a.minuteOfDay ?? 1440) - (b.minuteOfDay ?? 1440);
 }
 
 function render() {
   const nowDay = today();
   renderedDay = nowDay;
-  document.querySelector('#today-date').textContent = longDate.format(new Date(nowDay));
+  document.querySelector('#today-date').textContent = longDate.format(new Date(nowDay)).replace('星期', ' · 星期');
   const available = state.tasks.filter(task => !task.done);
-  const scheduledDay = task => task.reminder?.day === nowDay
-    ? nowDay : task.due?.day ?? task.reminder?.day ??
-      (task.occurrence ? new Date(task.occurrence + 'T00:00:00').getTime() : undefined);
-  const overdue = available.filter(task => scheduledDay(task) < nowDay);
-  const current = available.filter(task => scheduledDay(task) === nowDay);
-  const later = available.filter(task => scheduledDay(task) > nowDay);
-  const unscheduled = available.filter(task => scheduledDay(task) == null);
+  const reminded = available.filter(task => task.reminder)
+    .sort((a, b) => compareSchedule(a.reminder, b.reminder));
+  const past = reminded.filter(task => task.reminder.day < nowDay);
+  const current = reminded.filter(task => task.reminder.day === nowDay);
+  const later = reminded.filter(task => task.reminder.day > nowDay);
+  const withoutReminder = available.filter(task => !task.reminder && (task.due || task.occurrence));
+  const dueSchedule = task => task.due ?? unpackWhen(task.occurrence);
+  withoutReminder.sort((a, b) => compareSchedule(dueSchedule(a), dueSchedule(b)));
+  const unscheduled = available.filter(task => !task.reminder && !task.due && !task.occurrence);
   const active = document.querySelector('#active');
   active.replaceChildren();
-  if (overdue.length) active.append(sectionFor('逾期', overdue));
-  if (current.length) active.append(sectionFor('今天', current));
+  if (past.length) active.append(sectionFor('过去的提醒', past, 'past'));
+  if (current.length) active.append(sectionFor('今天', current, 'today'));
   if (later.length) active.append(sectionFor('以后', later));
+  if (withoutReminder.length) active.append(sectionFor('无提醒', withoutReminder));
   if (unscheduled.length) active.append(sectionFor('未安排', unscheduled));
   if (!available.length) active.append(element('p', 'message', '暂无待办'));
   const done = state.tasks.filter(task => task.done);
@@ -218,19 +266,22 @@ function render() {
     (state.notificationAccess && state.exactAlarmAccess);
   reminderAccess.textContent = state.notificationAccess ? '设置准时提醒' : '允许通知';
   views.update(state.tasks);
+  trialSwitch.setAttribute('aria-pressed', String(state.inputTrialEnabled));
+  clearTrial.hidden = !state.hasInputTrialRecords;
 }
 
 document.querySelector('#composer').addEventListener('submit', event => {
   event.preventDefault();
   if (!field.value.trim()) return;
-  const task = parseTask(field.value);
+  const task = parseEntry(field.value);
   const result = applyState(LocalTodo.add(JSON.stringify({
-    raw: task.raw, title: task.title, daily: task.daily,
+    raw: field.value, title: task.title, daily: task.daily,
     due: packWhen(task.due), reminder: packWhen(task.reminder),
     items: task.items.map(item => item.label)
   })));
   if (result) {
     field.value = '';
+    sizeComposer();
     field.blur();
     showFeedback('已添加', result.addedId);
     views.showAdded(state.tasks.find(task => task.id === result.addedId));
@@ -248,7 +299,8 @@ document.querySelector('#editor-form').addEventListener('submit', event => {
     return;
   }
   const result = editing.itemIndex < 0 ? LocalTodo.update(editing.id, JSON.stringify({
-    title: value, due: readSchedule('due'), reminder: readSchedule('reminder'), daily: editorDaily.checked
+    title: value, due: readSchedule('due'), reminder: readSchedule('reminder'), daily: editorRepeat.value === 'daily',
+    weekly: editorRepeat.value === 'weekly'
   })) : LocalTodo.editItem(editing.id, editing.itemIndex, value);
   if (applyState(result)) {
     editor.close();
@@ -268,7 +320,7 @@ reminderAccess.addEventListener('click', () => {
 });
 preview.addEventListener('click', () => {
   const task = state.tasks.find(entry => entry.reminder && !entry.done);
-  document.querySelector('#notification-time').textContent = task ? timeText(task.reminder, task.daily) : '';
+  document.querySelector('#notification-time').textContent = task ? timeText(task.reminder, task) : '';
   document.querySelector('#notification-title').textContent = task?.title || '当前没有待提醒的事项';
   notification.hidden = false;
 });

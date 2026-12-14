@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
@@ -16,6 +17,8 @@ import org.json.JSONObject;
 final class TaskStore {
     private static final String FILE = "local-todo";
     private static final String KEY = "state";
+    private static final String TRIAL_ENABLED = "inputTrialEnabled";
+    private static final String TRIAL_RECORDS = "inputTrialRecords";
     private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm");
 
     private TaskStore() {}
@@ -34,7 +37,7 @@ final class TaskStore {
         return context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
     }
 
-    static synchronized JSONObject read(Context context) throws JSONException {
+    static synchronized JSONObject read(Context context, boolean includeTrialSetting) throws JSONException {
         JSONObject state = load(context);
         JSONArray tasks = state.getJSONArray("tasks");
         JSONArray result = new JSONArray();
@@ -56,11 +59,38 @@ final class TaskStore {
                     .put("due", nullable(timeFor(task, "due", occurrence)))
                     .put("reminder", nullable(timeFor(task, "reminder", occurrence)))
                     .put("daily", task.getBoolean("daily"))
+                    .put("weekly", task.opt("weekly"))
+                    .put("note", task.opt("note"))
                     .put("done", marked(task, task, occurrence))
-                    .put("occurrence", task.getBoolean("daily") ? occurrence.toString() : JSONObject.NULL)
+                    .put("occurrence", interval(task) > 0 ? occurrence.toString() : JSONObject.NULL)
                     .put("items", items));
         }
-        return new JSONObject().put("enabled", state.getBoolean("enabled")).put("tasks", result);
+        JSONObject response = new JSONObject().put("enabled", state.getBoolean("enabled")).put("tasks", result);
+        if (includeTrialSetting) {
+            JSONArray records = state.optJSONArray(TRIAL_RECORDS);
+            response.put(TRIAL_ENABLED, state.optBoolean(TRIAL_ENABLED, true));
+            response.put("hasInputTrialRecords", records != null && records.length() > 0);
+        }
+        return response;
+    }
+
+    static synchronized JSONObject readInputTrial(Context context) throws JSONException {
+        JSONObject state = load(context);
+        JSONArray records = state.optJSONArray(TRIAL_RECORDS);
+        return new JSONObject().put("enabled", state.optBoolean(TRIAL_ENABLED, true))
+                .put("records", records == null ? new JSONArray() : records);
+    }
+
+    static synchronized void setInputTrial(Context context, boolean enabled) throws JSONException {
+        JSONObject state = load(context);
+        state.put(TRIAL_ENABLED, enabled);
+        persist(context, state);
+    }
+
+    static synchronized void clearInputTrial(Context context) throws JSONException {
+        JSONObject state = load(context);
+        state.remove(TRIAL_RECORDS);
+        persist(context, state);
     }
 
     static synchronized String add(Context context, String input) throws JSONException {
@@ -76,6 +106,15 @@ final class TaskStore {
             items.put(new JSONObject().put("label", label));
         }
         state.getJSONArray("tasks").put(task);
+        if (state.optBoolean(TRIAL_ENABLED, true)) {
+            JSONArray records = state.optJSONArray(TRIAL_RECORDS);
+            if (records == null) {
+                records = new JSONArray();
+                state.put(TRIAL_RECORDS, records);
+            }
+            records.put(new JSONObject().put("taskId", id).put("raw", data.getString("raw"))
+                    .put("recordedAt", OffsetDateTime.now().toString()).put("initial", inputDetails(task)));
+        }
         persist(context, state);
         return id;
     }
@@ -112,8 +151,10 @@ final class TaskStore {
     private static JSONObject newTask(String id, JSONObject data) throws JSONException {
         JSONObject task = new JSONObject();
         task.put("id", id);
-        task.put("raw", requiredText(data, "raw"));
+        requiredText(data, "raw");
+        task.put("raw", data.getString("raw"));
         task.put("created", LocalDate.now().toString());
+        if (!data.isNull("note")) task.put("note", data.getString("note"));
         task.put("items", new JSONArray());
         updateDetails(task, data);
         return task;
@@ -140,13 +181,16 @@ final class TaskStore {
         for (int i = 0; i < items.length(); i++) {
             setMarked(items.getJSONObject(i), task, newOccurrence, done[i]);
         }
+        recordInputEdit(state, task);
         persist(context, state);
     }
 
     static synchronized void editItem(Context context, String id, int index, String label) throws JSONException {
         if (label.trim().isEmpty()) throw new IllegalArgumentException("检查项不能为空");
         JSONObject state = load(context);
-        find(state, id).getJSONArray("items").getJSONObject(index).put("label", label.trim());
+        JSONObject task = find(state, id);
+        task.getJSONArray("items").getJSONObject(index).put("label", label.trim());
+        recordInputEdit(state, task);
         persist(context, state);
     }
 
@@ -177,6 +221,8 @@ final class TaskStore {
         for (int i = 0; i < tasks.length(); i++) {
             if (tasks.getJSONObject(i).getString("id").equals(id)) {
                 tasks.remove(i);
+                JSONObject record = findInputRecord(state, id);
+                if (record != null) record.put("removedAt", OffsetDateTime.now().toString());
                 persist(context, state);
                 return;
             }
@@ -190,11 +236,45 @@ final class TaskStore {
         persist(context, state);
     }
 
+    private static JSONObject findInputRecord(JSONObject state, String taskId) throws JSONException {
+        JSONArray records = state.optJSONArray(TRIAL_RECORDS);
+        if (!state.optBoolean(TRIAL_ENABLED, true) || records == null) return null;
+        for (int i = records.length() - 1; i >= 0; i--) {
+            JSONObject record = records.getJSONObject(i);
+            if (taskId.equals(record.getString("taskId"))) return record;
+        }
+        return null;
+    }
+
+    private static void recordInputEdit(JSONObject state, JSONObject task) throws JSONException {
+        JSONObject record = findInputRecord(state, task.getString("id"));
+        if (record == null) return;
+        JSONObject before = record.optJSONObject("edited");
+        if (before == null) before = record.getJSONObject("initial");
+        JSONObject after = inputDetails(task);
+        if (!before.toString().equals(after.toString())) {
+            record.put("edited", after).put("editedAt", OffsetDateTime.now().toString());
+        }
+    }
+
+    private static JSONObject inputDetails(JSONObject task) throws JSONException {
+        JSONArray storedItems = task.getJSONArray("items");
+        JSONArray labels = new JSONArray();
+        for (int i = 0; i < storedItems.length(); i++) labels.put(storedItems.getJSONObject(i).getString("label"));
+        return new JSONObject().put("title", task.getString("title"))
+                .put("due", task.get("due")).put("reminder", task.get("reminder"))
+                .put("daily", task.getBoolean("daily")).put("weekly", task.opt("weekly"))
+                .put("items", labels);
+    }
+
     private static void updateDetails(JSONObject task, JSONObject data) throws JSONException {
         task.put("title", requiredText(data, "title"));
         task.put("due", nullable(readTime(data, "due")));
         task.put("reminder", nullable(readTime(data, "reminder")));
-        task.put("daily", data.getBoolean("daily"));
+        boolean weekly = data.optBoolean("weekly");
+        task.put("daily", !weekly && data.getBoolean("daily"));
+        if (weekly) task.put("weekly", true);
+        else task.remove("weekly");
     }
 
     static String time(JSONObject data, String key) {
@@ -242,21 +322,24 @@ final class TaskStore {
         return dueDate.isBefore(reminderDate) ? dueDate : reminderDate;
     }
 
+    static int interval(JSONObject task) {
+        return task.optBoolean("weekly") ? 7 : task.optBoolean("daily") ? 1 : 0;
+    }
+
     static LocalDate occurrenceFor(JSONObject task, LocalDate date) {
-        if (!task.optBoolean("daily")) return date;
-        LocalDate first = firstOccurrence(task);
-        return date.isBefore(first) ? first : date;
+        int days = interval(task);
+        return days == 0 ? date : Repeat.next(firstOccurrence(task), date, days);
     }
 
     static String timeFor(JSONObject task, String field, LocalDate occurrence) {
         String when = time(task, field);
-        if (when == null || !task.optBoolean("daily")) return when;
+        if (when == null || interval(task) == 0) return when;
         long shift = ChronoUnit.DAYS.between(firstOccurrence(task), occurrence);
         return dateOf(when).plusDays(shift) + when.substring(10);
     }
 
     private static String progressKey(JSONObject task, LocalDate occurrence) {
-        return task.optBoolean("daily") ? occurrence.toString() : "once";
+        return interval(task) > 0 ? occurrence.toString() : "once";
     }
 
     static boolean marked(JSONObject item, JSONObject task, LocalDate occurrence) {

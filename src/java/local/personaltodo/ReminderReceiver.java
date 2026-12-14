@@ -79,13 +79,13 @@ public final class ReminderReceiver extends BroadcastReceiver {
             if (template == null || template.length() == 10) continue;
             String id = task.getString("id");
             LocalDateTime first = LocalDateTime.parse(template);
-            boolean daily = task.getBoolean("daily");
-            LocalDate day = daily && first.toLocalDate().isBefore(today) ? today : first.toLocalDate();
+            int interval = TaskStore.interval(task);
+            LocalDate day = interval == 0 ? first.toLocalDate() : Repeat.next(first.toLocalDate(), today, interval);
             long offset = ChronoUnit.DAYS.between(TaskStore.firstOccurrence(task), first.toLocalDate());
             LocalDateTime slot = day.atTime(first.toLocalTime());
             long due = slot.atZone(zone).toInstant().toEpochMilli();
             long expiry = due + WINDOW;
-            if (daily) expiry = Math.min(expiry, day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli());
+            if (interval > 0) expiry = Math.min(expiry, day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli());
             String key = slot.toString();
             boolean done = TaskStore.marked(task, task, day.minusDays(offset));
             boolean sent = key.equals(task.optString("sentFor"));
@@ -97,9 +97,9 @@ public final class ReminderReceiver extends BroadcastReceiver {
             }
             if (due > now && !done && !sent) {
                 next = Math.min(next, due);
-            } else if (daily) {
-                long tomorrow = slot.plusDays(1).atZone(zone).toInstant().toEpochMilli();
-                next = Math.min(next, tomorrow);
+            } else if (interval > 0) {
+                long following = slot.plusDays(interval).atZone(zone).toInstant().toEpochMilli();
+                next = Math.min(next, following);
             }
         }
         if (posted) TaskStore.persist(context, state);

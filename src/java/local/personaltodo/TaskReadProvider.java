@@ -12,13 +12,16 @@ public final class TaskReadProvider extends ContentProvider {
 
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
-        if (!"/tasks".equals(uri.getPath())) throw new IllegalArgumentException("Use /tasks");
         try {
+            String json;
+            if ("/tasks".equals(uri.getPath())) json = TaskStore.read(getContext(), false).toString();
+            else if ("/input-trial".equals(uri.getPath())) json = TaskStore.readInputTrial(getContext()).toString();
+            else throw new IllegalArgumentException("Use /tasks or /input-trial");
             MatrixCursor cursor = new MatrixCursor(new String[]{"json"}, 1);
-            cursor.addRow(new Object[]{TaskStore.read(getContext()).toString()});
+            cursor.addRow(new Object[]{json});
             return cursor;
         } catch (JSONException e) {
-            throw new IllegalStateException("Unable to read tasks", e);
+            throw new IllegalStateException("Unable to read local todo data", e);
         }
     }
 
