@@ -1,7 +1,7 @@
 const digits = '零一二三四五六七八九';
 const dateWords = '今天|今早|今晚|明天|明早|明晚|大后天|后天|' +
   '(?:本周|下周|周|星期)[一二三四五六日天]|(?:\\d{4}年)?\\d{1,2}月\\d{1,2}[日号]|\\d{4}-\\d{2}-\\d{2}';
-const dayParts = '凌晨|早上|上午|中午|下午|傍晚|晚上|晚';
+const dayParts = '凌晨|早上|上午|中午|下午|傍晚|晚上|夜里|晚';
 const clockPattern = new RegExp(
   '^(?:(' + dateWords + ')\\s*)?(?:(' + dayParts + ')\\s*)?' +
   '(?:(\\d{1,2})[:：](\\d{2})|([零一二两三四五六七八九十\\d]{1,3})\\s*(?:点|时)' +
@@ -61,30 +61,44 @@ function dateFor(word, base) {
   return date;
 }
 
-function readWhen(value, base) {
+// Midnight at the end of a named evening carries into the next calendar day.
+function clockMinutes(hour, minutes, period, nowMinute = null) {
+  if (hour < 0 || hour > 23 || minutes < 0 || minutes > 59) return NaN;
+  if (hour === 12 && /晚上|夜里|^晚$/.test(period)) hour = 24;
+  else if (hour === 12 && period === '凌晨') hour = 0;
+  else if (hour > 0 && hour < 12 &&
+    (/下午|晚|夜里/.test(period) || (period === '中午' && hour < 6))) hour += 12;
+
+  const time = hour * 60 + minutes;
+  if (!period && hour >= 1 && hour <= 11 && nowMinute != null &&
+      time < nowMinute && nowMinute <= time + 720) return time + 720;
+  return time;
+}
+
+function readWhen(value, base, allowReminderGuess = false) {
   const clock = value.match(clockPattern);
   const day = clock ? clock[1] : value.match(datePattern)?.[1];
   if (!day && !clock) return { when: null, rest: value };
 
-  const dayPart = clock?.[2] || '';
-  let minuteOfDay = null;
-  if (clock) {
-    let hour = numeral(clock[3] || clock[5]);
-    const minutes = clock[4] ? Number(clock[4]) : clock[6] ? 30 : clock[7] ? numeral(clock[7]) : 0;
-    if (hour < 0 || hour > 23 || minutes < 0 || minutes > 59) return { when: null, rest: value };
-    const pm = /晚/.test(day || '') || /下午|傍晚|晚上|晚/.test(dayPart);
-    if ((pm && hour < 12) || (dayPart === '中午' && hour > 0 && hour < 6)) hour += 12;
-    if (hour === 12 && /凌晨/.test(dayPart)) hour = 0;
-    minuteOfDay = hour * 60 + minutes;
-  }
-
   const date = dateFor(day, base);
   if (!date) return { when: null, rest: value };
   const prefix = clock?.[0] || value.match(datePattern)[0];
-  return {
-    when: { day: date.getTime(), minuteOfDay },
-    rest: value.slice(prefix.length).trim()
-  };
+  const rest = value.slice(prefix.length).trim();
+  let minuteOfDay = null;
+  if (clock) {
+    const hour = numeral(clock[3] || clock[5]);
+    const minutes = clock[4] ? Number(clock[4]) : clock[6] ? 30 : clock[7] ? numeral(clock[7]) : 0;
+    const period = clock[2] || day?.match(/[早晚]$/)?.[0];
+    const guess = allowReminderGuess && !clock[3] && remindVerb.test(trimClause(rest)) &&
+      date.getTime() === new Date(base).setHours(0, 0, 0, 0);
+    minuteOfDay = clockMinutes(hour, minutes, period, guess ? base.getHours()*60 + base.getMinutes() : null);
+    if (!Number.isFinite(minuteOfDay)) return { when: null, rest: value };
+    if (minuteOfDay >= 1440) {
+      date.setDate(date.getDate() + 1);
+      minuteOfDay -= 1440;
+    }
+  }
+  return { when: { day: date.getTime(), minuteOfDay }, rest };
 }
 
 function trimClause(value) {
@@ -107,7 +121,7 @@ function parseTask(value, base = new Date()) {
   const repeat = /^(?:每天|每日)\s*/;
   const daily = repeat.test(raw);
   const source = raw.replace(repeat, '');
-  const first = readWhen(source, base);
+  const first = readWhen(source, base, !daily);
   let reminder = null;
   let due = null;
   let body = source;
@@ -125,7 +139,7 @@ function parseTask(value, base = new Date()) {
     body = first.rest;
     const suffix = body.match(trailingReminder);
     if (suffix) {
-      const last = readWhen(suffix[1].trim(), base);
+      const last = readWhen(suffix[1].trim(), base, !daily);
       if (last.when && remindVerb.test(last.rest)) {
         reminder = last.when;
         body = body.slice(0, suffix.index);

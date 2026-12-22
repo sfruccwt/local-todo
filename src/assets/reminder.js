@@ -13,7 +13,7 @@ const parseReminder = (() => {
 
   // All arithmetic uses the recorded local calendar on a UTC axis.
   const minute = 60000, day = 1440*minute;
-  const date = '(?:(?:'+N+'年)?(?:'+N+'月)?'+N+'[日号]|大后天|后天|明天|今天|明日|今日|今|明|后|(?:这|本|下下?)?个?(?:周|星期|礼拜)[一二三四五六日天1-7])';
+  const date = '(?:\\d{4}-\\d{2}-\\d{2}|(?:'+N+'年)?(?:'+N+'月)?'+N+'[日号]|大后天|后天|明天|今天|明日|今日|今|明|后|(?:这|本|下下?)?个?(?:周|星期|礼拜)[一二三四五六日天1-7])';
   const period = '早上|早晨|上午|中午|下午|傍晚|晚上|夜里|凌晨|早|晚';
   const clock = new RegExp('('+date+')?('+period+')?('+N+')(?:[:：]([0-9]{1,2})|[点时](半|一刻|三刻|'+N+'分(?!钟)|[0-9]{2}|[二三四五]?十[一二三四五六七八九]?|零[一二三四五六七八九])?整?)','g');
   const duration = '(?:('+N+')?个?(半)?个?(?:小时|钟头)(?:('+N+')(?:分钟|分))?|('+N+'|半)(分钟|刻钟|天))';
@@ -26,7 +26,7 @@ const parseReminder = (() => {
       + (count === '半' ? .5 : number(count)) * ({分钟:1,刻钟:15,天:1440}[unit] || 0);
   }
 
-  function absolute([,d='',p,h,m,part=''],now) {
+  function absolute([,d='',p,h,m,part=''],now,direct) {
     const dt = new Date(now);
     dt.setUTCHours(0,0,0,0);
     if (/周|星期|礼拜/.test(d)) {
@@ -36,7 +36,7 @@ const parseReminder = (() => {
       if (d.startsWith('下')) delta += d.startsWith('下下') ? 14 : 7;
       else if (delta < 0 && !/^[本这]/.test(d)) delta += 7;
       dt.setUTCDate(dt.getUTCDate()+delta);
-    } else if (/[号日]$/.test(d) && !/^[今明]/.test(d)) {
+    } else if ((/[号日]$/.test(d) && !/^[今明]/.test(d)) || d.includes('-')) {
       const [dd,mm,yy] = d.match(new RegExp(N,'g')).reverse().map(number);
       const start = dt.getTime();
       dt.setUTCFullYear(yy || dt.getUTCFullYear(),mm ? mm-1 : dt.getUTCMonth(),dd);
@@ -48,19 +48,16 @@ const parseReminder = (() => {
     } else {
       dt.setUTCDate(dt.getUTCDate() + (d.startsWith('大后') ? 3 : d.startsWith('后') ? 2 : d.startsWith('明') ? 1 : 0));
     }
-    let hour = number(h);
-    if (/下午|晚|夜里/.test(p) && hour < 12 || p === '中午' && hour < 6) hour += 12;
-    if (hour === 12 && /凌晨|晚|夜里/.test(p)) hour = p === '凌晨' ? 0 : 24;
     const min = ({半:30,一刻:15,三刻:45})[part] ?? number(m || part.replace('分',''));
-    if (hour > 23 || min > 59) return NaN;
-    dt.setUTCHours(hour,min);
-    return dt.getTime();
+    const sameDay = dt.getTime() === Math.floor(now/day)*day;
+    const current = direct && !m && sameDay ? (now-dt.getTime())/minute : null;
+    return dt.getTime() + clockMinutes(number(h),min,p,current)*minute;
   }
 
-  function times(s,now) {
+  function times(s,now,direct = true) {
     const hits = [];
     for (const hit of s.matchAll(clock)) {
-      hits.push({start:hit.index,end:hit.index+hit[0].length,time:absolute(hit,now)});
+      hits.push({start:hit.index,end:hit.index+hit[0].length,time:absolute(hit,now,direct),clock:hit});
     }
     for (const hit of s.matchAll(after)) {
       hits.push({start:hit.index,end:hit.index+hit[0].length,time:now+minutes(hit)*minute});
@@ -90,18 +87,19 @@ const parseReminder = (() => {
       const t = times(s.slice(right),now)[0];
       return t ? result(t.time,suffix(right+t.end)) : result(null,suffix(right));
     }
-    const hits = times(left,now);
+    const hasContent = !!trim(s.slice(right));
+    const prev = !hasContent && previous.exec(left);
+    const lead = !hasContent && before.exec(left);
+    const hits = times(left,now,!prev && !lead);
     const last = hits[hits.length-1];
-    if (trim(s.slice(right))) return result(last?.time,suffix(right));
+    if (hasContent) return result(last?.time,suffix(right));
 
-    const prev = previous.exec(left);
-    if (prev && last && last.start >= prev.index) {
+    if (prev && last?.clock && last.start >= prev.index) {
       const event = hits[0];
       const days = number(prev[1] || prev[2]) || 1;
       const midnight = Math.floor(event.time/day)*day;
-      return result(midnight-days*day + last.time%day,prefix(prev.index));
+      return result(absolute(last.clock,midnight-days*day,false),prefix(prev.index));
     }
-    const lead = before.exec(left);
     if (lead && last) return result(last.time-minutes(lead)*minute,prefix(lead.index));
     return last ? result(last.time,prefix(last.start)) : result(null,prefix(command.index));
   }
@@ -114,8 +112,9 @@ function parseEntry(value, base = new Date()) {
   // Calendar arithmetic uses local wall-clock components, without a timezone conversion.
   const wallTime = dateKey(base.getTime()) + 'T' + clockText(base.getHours()*60 + base.getMinutes());
   const parsed = parseReminder(value, wallTime + '+00:00');
-  if (!parsed.reminder || !parsed.content) return task;
+  if (!parsed.reminder) return task;
   const reminder = unpackWhen(parsed.reminder.slice(0,16));
+  if (!parsed.content) return { ...task, reminder };
   const due = readWhen(parsed.content, base).when;
   return {
     raw: value, daily: false, done: false, reminder,

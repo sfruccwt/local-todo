@@ -13,6 +13,13 @@ const schedule = document.querySelector('#task-schedule');
 const editorRepeat = document.querySelector('#editor-repeat');
 const deleteTask = document.querySelector('#delete-task');
 const options = document.querySelector('#options');
+const reader = document.querySelector('#reader');
+function closeReader() {
+  if (!reader.open) return false;
+  reader.close();
+  return true;
+}
+document.querySelector('#close-reader').addEventListener('click', closeReader);
 document.querySelector('#show-options').addEventListener('click', () => options.showModal());
 document.querySelector('#close-options').addEventListener('click', () => options.close());
 options.addEventListener('close', () => {
@@ -170,6 +177,28 @@ function readSchedule(name) {
   return time ? (date || dateKey(today())) + 'T' + time : date || null;
 }
 
+function noteFor(task) {
+  const note = element('div', 'note');
+  const paragraphs = task.note.trim().split(/\r?\n(?:[ \t]*\r?\n)+/);
+  const preview = element('p', 'note-preview', paragraphs.join('\n'));
+  const more = element('button', 'note-more', '查看全文');
+  more.type = 'button';
+  more.hidden = true;
+  more.setAttribute('aria-haspopup', 'dialog');
+  more.addEventListener('click', () => {
+    document.querySelector('#reader-title').textContent = task.title;
+    const body = document.querySelector('#reader-body');
+    body.replaceChildren(...paragraphs.map(text => element('p', '', text)));
+    reader.showModal();
+    body.scrollTop = 0;
+  });
+  note.append(preview, more);
+  new ResizeObserver(() => {
+    more.hidden = preview.scrollHeight <= preview.clientHeight;
+  }).observe(preview);
+  return note;
+}
+
 function cardFor(task, calendar) {
   const isPreview = Boolean(calendar?.preview);
   const hasItems = task.items.length > 0;
@@ -194,13 +223,10 @@ function cardFor(task, calendar) {
     if (!done && (task.due ?? task.reminder)?.day < today()) meta.append(element('span', 'overdue', '逾期'));
   }
   if (hasItems && !isPreview) meta.append(element('span', 'progress', checked + ' / ' + task.items.length + ' 完成'));
-  top.append(title, meta);
+  top.append(title);
+  if (task.note?.trim()) top.append(noteFor(task));
+  top.append(meta);
   card.append(top);
-  if (task.note) {
-    const note = element('details', 'note');
-    note.append(element('summary', '', '备注'), element('p', '', task.note));
-    card.append(note);
-  }
   if (hasItems) {
     const list = element('div', 'subtasks');
     list.setAttribute('role', 'group');
@@ -270,10 +296,25 @@ function render() {
   clearTrial.hidden = !state.hasInputTrialRecords;
 }
 
+function confirmReminder(task, now) {
+  const when = task.reminder;
+  if (task.daily || task.weekly || when?.minuteOfDay == null) return true;
+  const day = new Date(now).setHours(0, 0, 0, 0);
+  if (when.day > day || (when.day === day && when.minuteOfDay >= now.getHours()*60 + now.getMinutes())) {
+    return true;
+  }
+  return confirm('提醒时间 ' + packWhen(when).replace('T', ' ') + ' 已过。仍按这个时间添加吗？\n取消可返回修改。');
+}
+
 document.querySelector('#composer').addEventListener('submit', event => {
   event.preventDefault();
   if (!field.value.trim()) return;
-  const task = parseEntry(field.value);
+  const now = new Date();
+  const task = parseEntry(field.value, now);
+  if (!confirmReminder(task, now)) {
+    field.focus();
+    return;
+  }
   const result = applyState(LocalTodo.add(JSON.stringify({
     raw: field.value, title: task.title, daily: task.daily,
     due: packWhen(task.due), reminder: packWhen(task.reminder),

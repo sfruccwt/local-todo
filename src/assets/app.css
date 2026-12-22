@@ -242,9 +242,26 @@ dialog h2 { margin: 0 0 16px; font-size: 21px; }
 }
 .repeat { display: flex; align-items: center; gap: 14px; margin: 10px 0; font-size: 15px; }
 .repeat select { padding: 0 10px; height: 44px; font: inherit; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
-.note { margin: 3px 0 -4px 44px; }
-.note summary { display: inline-flex; list-style: none; cursor: pointer; margin: 0; padding: 7px 0; color: var(--subtle); font-size: 13px; font-weight: 500; }
-.note p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; padding: 7px 0; font-size: 14px; }
+.note { margin: 2px 0 6px 44px; }
+.note-preview, #reader-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-preview {
+  color: #435674; font-size: 15px; line-height: 1.55;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.done .note-preview { color: var(--subtle); }
+.note-more {
+  display: flex; align-items: center; gap: 6px; min-height: 36px; margin-bottom: -4px;
+  font-size: 14px; font-weight: 500; color: var(--accent-text);
+}
+.note-more::after {
+  content: ""; width: 6px; height: 6px; transform: rotate(-45deg);
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+}
+#reader[open] { display: flex; flex-direction: column; max-height: 86%; }
+#reader .sheet-head { flex: none; display: grid; grid-template-columns: 42px 1fr 42px; gap: 8px; }
+#reader-title { text-align: center; overflow-wrap: anywhere; line-height: 1.4; max-height: 4.2em; overflow: auto; }
+#reader-body { overflow-y: auto; overscroll-behavior: contain; font-size: 16px; line-height: 1.75; }
+#reader-body p + p { margin-top: .85em; }
 .editor-actions { justify-content: flex-end; gap: 20px; }
 .delete-action { margin-right: auto; }
 @media (max-height: 510px) {

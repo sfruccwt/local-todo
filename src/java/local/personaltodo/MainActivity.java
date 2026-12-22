@@ -49,6 +49,13 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    public void onBackPressed() {
+        view.evaluateJavascript("window.closeReader && window.closeReader()", handled -> {
+            if (!"true".equals(handled)) super.onBackPressed();
+        });
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         ReminderReceiver.refresh(getApplicationContext());
